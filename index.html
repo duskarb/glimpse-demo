@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glimpse</title>
+<meta name="claude:search" content="Glimpse, an interactive 3D artwork page. A visitor writes one sentence, then an AxiDraw pen plotter on a white ground writes a recorded conversation between two language models on one A3 sheet. A time bar speeds up how the writing piles up, a conversation log runs on the right, and the plotter can be moved with the mouse.">
+<meta name="description" content="Give one sentence. Two language models answer each other, and one pen writes everything they say on a single sheet of A3 paper.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 20c5-14 9-14 9-4s4 9 6 1 5-3 7 1' fill='none' stroke='%2317181c' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body data-state="loading">
+<canvas id="scene" role="img" aria-label="An AxiDraw pen plotter writing on a sheet of A3 paper. Everything it writes is listed in the conversation log."></canvas>
+
+<header>
+  <h1>Glimpse</h1>
+  <form id="prompt">
+    <label for="line">Write the first sentence</label>
+    <textarea id="line" rows="1" maxlength="200" spellcheck="false" autocomplete="off" enterkeyhint="send" disabled></textarea>
+    <button id="send">Write</button>
+  </form>
+  <p id="note" role="status"></p>
+  <ul id="suggest" aria-label="Sentences from recorded conversations"></ul>
+  <button id="again" type="button">New sheet</button>
+</header>
+
+<section id="log" aria-label="Conversation log" tabindex="0"></section>
+
+<footer>
+  <div class="row">
+    <button id="play" type="button">Pause</button>
+    <span class="speeds" role="group" aria-label="Speed">
+      <button type="button" data-speed="1" aria-pressed="true">1×</button>
+      <button type="button" data-speed="10" aria-pressed="false">10×</button>
+      <button type="button" data-speed="60" aria-pressed="false">60×</button>
+    </span>
+    <span id="elapsed">0:00:00</span>
+    <span id="total"></span>
+  </div>
+  <div class="track"><div id="sessions" aria-hidden="true"></div>
+    <input id="bar" type="range" min="0" max="1000" step="any" value="0" aria-label="Time on this sheet" disabled></div>
+</footer>
+<button id="reset" type="button" hidden>Reset view</button>
+<noscript>Glimpse needs JavaScript to draw.</noscript>
+</body>
+</html>
