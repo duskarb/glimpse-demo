@@ -58,6 +58,16 @@ def opening_part(chars):
     return pack(_opening, [c for c in chars if ord(c) in _opening.characters])
 
 
+_speakers = {}
+
+
+def speaker_part(job):
+    who, chars = job
+    if who not in _speakers:
+        _speakers[who] = PairedFont(*Glimpse.SPEAKER_FONTS[who], em=FONT_SIZE)
+    return pack(_speakers[who], [c for c in chars if ord(c) in _speakers[who].characters])
+
+
 def meta(font):
     return dict(hangulSpace=q(font.hangul_space), latinSpace=q(font.latin_space))
 
@@ -91,6 +101,12 @@ def main():
     with ProcessPoolExecutor() as pool:
         parts = pool.map(opening_part, [wanted[i:i + 200] for i in range(0, len(wanted), 200)])
         glyphs = {k: v for p in parts for k, v in p.items()}
+        # 실시간 답변에는 어떤 글자든 나올 수 있어 화자 글꼴도 통째로 뽑는다(실시간일 때만 불러온다)
+        for who in fonts:
+            parts = pool.map(speaker_part, [(who, wanted[i:i + 200]) for i in range(0, len(wanted), 200)])
+            every = {k: v for p in parts for k, v in p.items()}
+            dump(OUT / f'font-{who}.json', dict(meta(fonts[who]), glyphs=every))
+            print(who, len(every), '글자')
     base = PairedFont(*Glimpse.OPENING_FONT, em=FONT_SIZE * Glimpse.OPENING_SIZE_RATIO)
     dump(OUT / 'opening.json', dict(meta(base), glyphs=glyphs))
     print(sum(len(s['turns']) for s in sessions), '문장', len(glyphs), '첫 문장용 글자')

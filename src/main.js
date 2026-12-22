@@ -5,10 +5,10 @@ import { PAPER, PenFont, Score } from './writing.js';
 import { makeInk } from './ink.js';
 import { makeAxiDraw } from './axidraw.js';
 import { Log } from './log.js';
+import { Conversation, findLive } from './live.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const SUGGESTED = [0, 1, 2, 8, 9, 11]; // 첫 화면에 보이는 첫 문장(data.sessions 번호)
 
 const load = (name) => fetch(name).then((r) => {
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
@@ -183,7 +183,8 @@ $('reset').addEventListener('click', resetView);
 
 // ---------- 시간 ----------
 
-let data, fonts, log, score = null;
+let data, settings, fonts, log, score = null;
+let library = []; // 저장된 대화. 미리 만든 긴 대화(long.json)가 앞에 온다
 let time = 0; // 종이 위의 시각, s
 let goal = null; // 막대로 고른 시각. 거기까지 빨리 감는다
 let speed = 1;
@@ -191,47 +192,113 @@ let playing = false;
 let dirty = true;
 const pen = { x: 10, y: 10, height: 7 };
 
-function begin(text, chosen) {
-  const session = chosen ?? closest(text);
-  const rest = [...data.sessions.keys()].filter((i) => i !== session);
-  const lang = data.sessions[session].lang;
-  rest.sort((a, b) => (data.sessions[b].lang === lang) - (data.sessions[a].lang === lang));
-  const entries = [];
-  for (const i of [session, ...rest]) {
-    const s = data.sessions[i];
-    const first = i === session;
-    entries.push({
-      kind: 'opening', text: first ? text : s.opening, yours: first, wait: first ? 0 : 4,
-      source: `Replies recorded ${s.date} · ${s.models.map((m) => m.split('/').pop()).join(' / ')}`,
-    });
-    for (const [kind, reply, wait] of s.turns) entries.push({ kind, text: reply, wait });
+// 종이 한 장에는 첫 문장 하나와 답변 settings.replies개만 쓴다. 답변은 실시간 답변, 없으면 같은 첫 문장의
+// 기록으로 채우고, 모자라면 다른 기록의 답변을 첫 문장 없이 잇는다. 어디서 온 답변인지는 로그에 적는다.
+let sheet = null; // { text, session, seed, live: Conversation | null, replies: [{ kind, text }] }
+
+function plan() {
+  const { text, session, live, replies } = sheet;
+  const answered = live && (replies.length || !live.over);
+  const mine = library[session];
+  const others = library.filter((s) => answered || s !== mine);
+  const near = (s) => 2 * (s.opening === mine.opening) + (s.lang === mine.lang);
+  others.sort((a, b) => near(b) - near(a));
+  const names = (models) => models.map((m) => m.split('/').pop()).join(' / ');
+
+  const out = answered ? replies.map((r) => ({ ...r, wait: 0 })) : [];
+  for (const s of answered ? others : [mine, ...others]) {
+    let note = out.length ? `${s.opening === text ? 'Same first sentence' : 'From another conversation'}, recorded ${s.date} · ${names(s.models)}` : '';
+    for (const [kind, reply, wait] of s.turns) {
+      if (out.length >= settings.replies) break;
+      if (kind === out.at(-1)?.kind) continue; // A와 B가 늘 번갈아 쓰게
+      out.push({ kind, text: reply, wait, note });
+      note = '';
+    }
   }
-  score = new Score(entries, fonts, data.fontSize, (Math.random() * 2 ** 32) | 0);
+  return [
+    { kind: 'opening', text, wait: 0,
+      source: answered ? `Live replies · ${names([service.models.A, service.models.B])}` : `Replies recorded ${mine.date} · ${names(mine.models)}` },
+    ...out,
+  ];
+}
+
+// 시간표를 (다시) 만든다. 같은 seed라 이미 쓴 문장의 자리는 그대로다.
+function arrange() {
+  score = new Score(plan(), sheet.live ? { ...fonts, ...voices } : fonts, data.fontSize, sheet.seed);
   ink.load(score.segments);
+  $('bar').max = score.duration;
+  $('total').textContent = clock(score.duration);
+  dirty = true;
+}
+
+function begin(text, recorded) {
+  const live = !recorded && service && voices ? new Conversation(service, text, settings.replies) : null;
+  sheet = { text, session: closest(text), seed: (Math.random() * 2 ** 32) | 0, live, replies: [], ready: null };
+  arrange();
+  log.fonts = live ? { ...fonts, ...voices } : fonts;
   log.load(score);
   time = 0; goal = null; playing = true;
   document.body.dataset.state = 'writing';
-  $('bar').max = score.duration;
-  $('total').textContent = clock(score.duration);
-  $('sessions').replaceChildren(...score.entries.filter((e) => e.kind === 'opening').slice(1).map((e) => {
-    const tick = document.createElement('i');
-    tick.style.left = `${(e.begin / score.duration) * 100}%`;
-    return tick;
-  }));
   $('play').textContent = 'Pause';
-  dirty = true;
+}
+
+// ---------- 실시간 답변 ----------
+
+let service = null; // 서버 함수의 주소와 모델 이름. 없으면 저장된 대화만 쓴다
+let voices = null; // 어떤 글자든 쓸 수 있는 A, B 글꼴
+
+// 실시간 답변이 아직 이어질 수 있을 때, 펜이 다음 답을 기다리며 멈춰 설 시각
+function edge() {
+  if (!sheet?.live || sheet.closed) return Infinity;
+  const next = score.entries[sheet.replies.length + 1];
+  return next ? next.leave + next.back : Infinity;
+}
+
+function follow() {
+  const now = sheet;
+  if (!now?.live || now.closed) return;
+  if (now.ready && !dragging) {
+    now.replies.push(now.ready);
+    now.ready = null;
+    arrange();
+    log.swap(score);
+  }
+  const { live } = now;
+  $('note').textContent = live.asking && time === edge() ? `Waiting for ${live.next}` : $('note').textContent.replace(/^Waiting.*/, '');
+  if (live.over) { if (!now.ready && !live.asking) close(); return; }
+  // 펜이 마지막으로 받은 문장을 쓰기 시작하면 다음 답을 부탁한다
+  if (!live.asking && !now.ready && playing && time >= score.entries[now.replies.length].begin) {
+    live.ask().then((reply) => {
+      if (!reply || now !== sheet || now.closed) return;
+      const text = voices[reply.kind].plain(reply.text);
+      if (text) now.ready = { kind: reply.kind, text };
+      else live.failed = live.over = true;
+    });
+  }
+}
+
+// 실시간 대화를 끝낸다. 뒤에는 저장된 대화가 이어진다
+function close() {
+  const { live, replies } = sheet;
+  sheet.closed = true;
+  sheet.ready = null;
+  if (!live.over) live.stop();
+  if (!replies.length) { arrange(); log.swap(score); }
+  if (live.failed) $('note').textContent = 'No live reply arrived. Recorded replies continue.';
 }
 
 // 관객이 쓴 문장과 가장 가까운 기록을 고른다. 닮은 것이 없으면 같은 언어의 첫 기록
 function closest(text) {
+  const same = library.findIndex((s) => s.opening === text);
+  if (same >= 0) return same;
   const korean = /[가-힣]/.test(text);
   const grams = (s) => {
     const words = s.toLowerCase().match(korean ? /[가-힣]+/g : /[a-z']{4,}/g) || [];
     return new Set(korean ? words.flatMap((w) => [...w].slice(1).map((c, i) => w[i] + c)) : words);
   };
   const mine = grams(text);
-  let best = data.sessions.findIndex((s) => s.lang === (korean ? 'ko' : 'en')), top = 1;
-  data.sessions.forEach((s, i) => {
+  let best = library.findIndex((s) => s.lang === (korean ? 'ko' : 'en')), top = 1;
+  library.forEach((s, i) => {
     if ((s.lang === 'ko') !== korean) return;
     const shared = [...grams(s.opening)].filter((g) => mine.has(g)).length;
     if (shared > top) [best, top] = [i, shared];
@@ -247,6 +314,7 @@ function clock(s) {
 
 function step(dt) {
   if (!score) return;
+  follow();
   let rate = 0;
   if (goal !== null) {
     const next = calm.matches ? goal : time + (goal - time) * (1 - Math.exp(-dt * 2.6));
@@ -255,7 +323,8 @@ function step(dt) {
     if (Math.abs(goal - time) < 0.5) { time = goal; if (!dragging) goal = null; }
   } else if (playing) {
     rate = speed;
-    time = Math.min(score.duration, time + dt * speed);
+    time = Math.min(score.duration, edge(), time + dt * speed);
+    if (time === edge()) rate = 1; // 답을 기다리는 동안 펜은 제자리에 있다
   }
   if (!rate && !dirty) return;
   dirty = true;
@@ -300,7 +369,7 @@ line.addEventListener('keydown', (event) => {
 });
 $('prompt').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
 
-function submit(chosen) {
+function submit(recorded = false) {
   if (!data || line.readOnly) return;
   const typed = line.value.normalize('NFC').trim();
   const text = fonts.opening.clean(typed);
@@ -313,12 +382,13 @@ function submit(chosen) {
   line.value = text;
   line.readOnly = true;
   line.blur();
-  begin(text, chosen);
+  begin(text, recorded);
   fit();
 }
 
 $('again').addEventListener('click', () => {
-  score = null; playing = false; goal = null; time = 0;
+  sheet?.live?.stop();
+  sheet = null; score = null; playing = false; goal = null; time = 0;
   ink.show(0, 0);
   log.clear();
   Object.assign(pen, { x: 10, y: 10, height: 6 });
@@ -327,7 +397,6 @@ $('again').addEventListener('click', () => {
   $('note').textContent = '';
   $('elapsed').textContent = '0:00:00';
   $('total').textContent = '';
-  $('sessions').replaceChildren();
   $('bar').value = 0;
   $('bar').style.setProperty('--at', '0%');
   line.readOnly = false;
@@ -341,11 +410,16 @@ let dragging = false;
 const bar = $('bar');
 bar.addEventListener('pointerdown', () => {
   dragging = true;
-  if (!score) { line.value = data.sessions[0].opening; submit(0); } // 문장 없이 막대부터 만지면 기록된 첫 문장으로 시작
+  if (!score) { line.value = data.sessions[settings.suggested[0]].opening; submit(true); } // 문장 없이 막대부터 만지면 기록된 첫 문장으로 시작
 });
 bar.addEventListener('input', () => {
-  if (!score) { const at = bar.value / bar.max; line.value = data.sessions[0].opening; submit(0); bar.value = at * score.duration; }
+  if (!score) { const at = bar.value / bar.max; line.value = data.sessions[settings.suggested[0]].opening; submit(true); bar.value = at * score.duration; }
   goal = Number(bar.value);
+  if (goal > edge()) { // 아직 오지 않은 미래로 가면 저장된 대화로 채운다
+    const at = goal / score.duration;
+    close();
+    goal = at * score.duration;
+  }
   dirty = true;
 });
 for (const name of ['pointerup', 'pointercancel']) addEventListener(name, () => { dragging = false; });
@@ -380,24 +454,35 @@ machine.pose(pen.x, pen.y, pen.height);
 resize();
 renderer.setAnimationLoop(frame);
 
-Promise.all([load('data.json'), load('opening.json')]).then(([d, opening]) => {
+Promise.all(['data.json', 'opening.json', 'config.json', 'long.json'].map(load)).then(([d, opening, config, long]) => {
   data = d;
+  settings = config;
+  library = [...long.sessions, ...d.sessions];
+  for (const k of ['A', 'B']) Object.assign(d.fonts[k].glyphs, long.fonts[k]);
   fonts = { A: new PenFont(d.fonts.A), B: new PenFont(d.fonts.B), opening: new PenFont(opening) };
   log = new Log($('log'), fonts);
-  $('suggest').append(...SUGGESTED.map((i) => {
+  $('suggest').append(...settings.suggested.map((i) => {
     const li = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
     button.lang = data.sessions[i].lang;
     button.textContent = data.sessions[i].opening;
-    button.addEventListener('click', () => { line.value = data.sessions[i].opening; submit(i); });
+    button.addEventListener('click', () => { line.value = data.sessions[i].opening; submit(true); });
     li.append(button);
     return li;
   }));
   document.body.dataset.state = 'waiting';
   line.disabled = false;
   bar.disabled = false;
+  // 실시간 답변을 쓸 수 있으면 그때만 큰 글꼴 파일을 받는다
+  findLive(settings.api).then(async (found) => {
+    if (!found) return;
+    const [A, B] = await Promise.all([load('font-A.json'), load('font-B.json')]);
+    voices = { A: new PenFont(A), B: new PenFont(B) };
+    service = found;
+  }).catch((error) => console.warn('live replies are off:', error.message));
   window.glimpse = {
+    get live() { return Boolean(service); },
     get duration() { return score?.duration; },
     get entries() { return score?.entries; },
     // 시험용: 화면 갱신을 멈추고 원하는 시각 한 장만 그린다

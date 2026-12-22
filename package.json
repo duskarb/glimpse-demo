@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "node tools/serve.mjs",
+    "record": "node tools/record.mjs",
     "build": "esbuild src/main.js --bundle --minify --format=esm --outfile=public/app.js",
     "dev": "esbuild src/main.js --bundle --format=esm --outfile=public/app.js --servedir=public --serve=8123"
   },

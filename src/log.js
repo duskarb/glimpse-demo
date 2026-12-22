@@ -19,6 +19,9 @@ export class Log {
     this.clear();
   }
 
+  // 뒤에 문장이 끼어든 새 시간표로 바꾼다. 이미 보인 문장은 그대로 둔다
+  swap(score) { this.score = score; }
+
   clear() {
     this.element.replaceChildren();
     this.items = [];
@@ -29,6 +32,11 @@ export class Log {
   show(entry, char) {
     const n = entry + 1;
     let changed = this.items.length !== n;
+    const head = this.items[0], source = this.score.entries[0].source;
+    if (head && head.entry.source !== source) { // 실시간으로 시작했다가 저장된 대화로 바뀐 경우
+      head.entry = this.score.entries[0];
+      head.node.querySelector('small').textContent = source;
+    }
     while (this.items.length > n) this.items.pop().node.remove();
     if (this.items.length < n) {
       const last = this.items[this.items.length - 1];
@@ -55,7 +63,7 @@ export class Log {
     who.className = 'who';
     node.append(who);
     if (entry.kind === 'opening') {
-      who.textContent = entry.yours ? 'You' : 'Next recording';
+      who.textContent = 'You';
       const p = document.createElement('p');
       p.textContent = entry.text;
       node.append(p);
@@ -64,9 +72,14 @@ export class Log {
         small.textContent = entry.source;
         node.append(small);
       }
-      return { node, shown: Infinity };
+      return { node, shown: Infinity, entry };
     }
     who.textContent = entry.kind;
+    if (entry.note) {
+      const small = document.createElement('small');
+      small.textContent = entry.note;
+      node.prepend(small);
+    }
     const font = this.fonts[entry.kind];
     const width = Math.max(120, this.element.clientWidth - 58);
     const lines = font.wrap(entry.text, width / SCALE);

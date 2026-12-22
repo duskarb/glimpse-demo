@@ -22,6 +22,13 @@ export class PenFont {
     const flat = text.normalize('NFC').split(/\s+/).filter(Boolean).join(' ');
     return [...flat].filter((c) => c === ' ' || this.glyphs[c]).join('').trim();
   }
+  // 모델의 답을 펜으로 쓸 글로: 꾸밈 기호와 새어 나온 태그를 지우고, 이 글꼴에 없는 기호는 가까운 글자로 바꾼다.
+  // 그냥 빼면 'Yes—the'가 'Yesthe'로 붙는다.
+  plain(text) {
+    const near = { '—': ' - ', '–': '-', '−': '-', '‐': '-', '‑': '-', '…': '...', '·': ', ', '→': ' - ', '「': '“', '」': '”', '『': '“', '』': '”' };
+    const bare = text.normalize('NFC').replace(/\*\*|__|`/g, '').replace(/<\/?[a-z][a-z_-]*>/gi, '');
+    return this.clean([...bare].map((c) => (this.glyphs[c] ? c : near[c] ?? c)).join(''));
+  }
   advance(c, previous) {
     if (c === ' ') return previous && previous > ' ' && previous < '\x7f' ? this.latinSpace : this.hangulSpace;
     return this.glyphs[c][0] / 100;
