@@ -1,10 +1,10 @@
+@font-face { font-family: 'ABC Areal'; src: url('fonts/ABCAreal-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+
 :root { --ink: #17181c; --quiet: #6d6f76; --hair: #d9dadd; --edge: 28px; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
-/* UI 글자는 모두 ABC Areal(Dinamo) 한 크기. 유료 서체라 파일은 넣지 않았다. 웹 라이선스 파일이 생기면
-   public/에 두고 아래 한 줄을 이 주석 밖에 넣는다:
-   @font-face { font-family: 'ABC Areal'; src: url('ABCAreal-Regular.woff2') format('woff2'); font-weight: 400; } */
-body { font: 400 14px/1.5 'ABC Areal', 'ABC Areal Variable', Arial, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+/* UI 글자는 모두 ABC Areal(Dinamo) 한 크기. 유료 서체라 파일은 Git에 넣지 않는다(README). 파일이 없으면 Arial로 보인다. */
+body { font: 400 14px/1.5 'ABC Areal', Arial, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 :focus-visible { outline: 1.5px solid var(--ink); outline-offset: 4px; border-radius: 1px; }
 [hidden] { display: none !important; }
@@ -42,7 +42,7 @@ body:not([data-state=writing]) :is(#again, .row > *) { visibility: hidden; }
 .entry svg { display: block; max-width: 100%; overflow: visible; }
 .entry path { fill: none; stroke: var(--ink); stroke-width: .34; stroke-linecap: round; stroke-linejoin: round; }
 .entry.opening { display: block; margin-bottom: 20px; }
-.entry.opening:not(:first-child) { border-top: 1px solid var(--hair); margin-top: 28px; padding-top: 18px; }
+.entry > small { grid-column: 1 / -1; font: inherit; color: var(--quiet); border-top: 1px solid var(--hair); margin: 10px 0 10px; padding-top: 10px; }
 .entry.opening p { margin: 2px 0 6px; word-break: keep-all; overflow-wrap: anywhere; }
 .entry.opening small { font: inherit; color: var(--quiet); }
 
@@ -56,8 +56,6 @@ footer { position: fixed; left: 50%; bottom: 22px; width: min(560px, calc(100vw 
 #elapsed { margin-left: auto; }
 #total { color: var(--quiet); }
 .track { position: relative; height: 28px; }
-#sessions { position: absolute; inset: 0; pointer-events: none; }
-#sessions i { position: absolute; top: 10px; width: 1px; height: 8px; background: #b9bbc0; }
 #bar { --at: 0%; appearance: none; -webkit-appearance: none; position: absolute; inset: 0; width: 100%; height: 28px; margin: 0; background: linear-gradient(var(--ink), var(--ink)) 0 50% / var(--at) 2px no-repeat, linear-gradient(var(--hair), var(--hair)) 0 50% / 100% 1px no-repeat; cursor: pointer; }
 #bar::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--ink); border: 0; }
 #bar::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--ink); border: 0; }
